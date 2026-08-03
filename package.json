@@ -1,0 +1,17 @@
+{
+  "name": "coachline",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "build": "pnpm --filter @coachline/contracts build && pnpm --filter @coachline/coaching-policy build && pnpm --filter @coachline/learning-core build && pnpm --filter @coachline/cli build && pnpm --filter @coachline/web build",
+    "dev": "pnpm --filter @coachline/web dev",
+    "start": "pnpm --filter @coachline/web start",
+    "lint": "pnpm --filter @coachline/contracts lint && pnpm --filter @coachline/contracts build && pnpm --filter @coachline/coaching-policy lint && pnpm --filter @coachline/coaching-policy build && pnpm --filter @coachline/learning-core lint && pnpm --filter @coachline/learning-core build && pnpm --filter @coachline/cli lint && pnpm --filter @coachline/cli build && pnpm --filter @coachline/web lint",
+    "test": "pnpm --filter @coachline/contracts test && pnpm --filter @coachline/contracts build && pnpm --filter @coachline/coaching-policy test && pnpm --filter @coachline/coaching-policy build && pnpm --filter @coachline/learning-core test && pnpm --filter @coachline/learning-core build && pnpm --filter @coachline/cli test && pnpm --filter @coachline/web test",
+    "typecheck": "pnpm --filter @coachline/contracts typecheck && pnpm --filter @coachline/contracts build && pnpm --filter @coachline/coaching-policy typecheck && pnpm --filter @coachline/coaching-policy build && pnpm --filter @coachline/learning-core typecheck && pnpm --filter @coachline/learning-core build && pnpm --filter @coachline/cli typecheck && pnpm --filter @coachline/cli build && pnpm --filter @coachline/web typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

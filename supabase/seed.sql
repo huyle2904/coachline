@@ -1,0 +1,2 @@
+-- Development seed data is intentionally empty in Slice 1.
+-- Learning Items will be added with the authenticated owner flow in Slice 2.
