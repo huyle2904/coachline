@@ -1,5 +1,5 @@
 import type { User } from "@supabase/supabase-js";
-import { createRequestSupabaseClient, isAllowedGithubUser, isDemoMode } from "./supabase";
+import { createRequestSupabaseClient, isDemoMode, isGithubUser } from "./supabase";
 
 export const DEMO_LEARNER_ID = "00000000-0000-4000-8000-000000000001";
 export const DEMO_TOKEN_ID = "00000000-0000-4000-8000-000000000002";
@@ -20,7 +20,7 @@ export async function getLearnerSession(): Promise<LearnerSession | null> {
   if (!client) return null;
   const { data, error } = await client.auth.getUser();
   if (error || !data.user) return null;
-  if (!isAllowedGithubUser(data.user)) return null;
+  if (!isGithubUser(data.user)) return null;
   return { learnerId: data.user.id, user: data.user, isDemo: false, isOwner: false };
 }
 

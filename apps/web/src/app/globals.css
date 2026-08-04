@@ -299,6 +299,16 @@ h1 span {
 .flashcard-hint { color: var(--muted); font-size: 0.78rem; }
 .deck-controls { display: flex; justify-content: center; gap: 10px; }
 .settings-card, .setup-card { max-width: 720px; padding: clamp(26px, 5vw, 50px); }
+.danger-card { margin-top: 20px; border-color: rgba(143, 59, 59, 0.22); }
+.danger-card h2 { margin: 0 0 10px; font-size: 1.22rem; font-weight: 400; }
+.pairing-card { width: min(100%, 620px); }
+.pairing-card h1 { margin: 0; font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 400; letter-spacing: -0.06em; line-height: 1; }
+.pairing-details { display: grid; gap: 12px; margin: 28px 0; padding: 18px; border: 1px solid rgba(45, 91, 80, 0.16); border-radius: 16px; background: rgba(45, 91, 80, 0.06); font-family: Arial, sans-serif; }
+.pairing-details div { display: flex; justify-content: space-between; gap: 18px; }
+.pairing-details dt { color: var(--muted); font-size: 0.78rem; }
+.pairing-details dd { margin: 0; color: var(--ink); font-size: 0.84rem; text-align: right; }
+.pairing-actions { margin-top: 0; }
+.success-message { color: var(--primary-dark); font-family: Arial, sans-serif; font-size: 0.82rem; line-height: 1.55; }
 .settings-form, .token-create { display: grid; gap: 10px; }
 .settings-form label, .token-create label { display: grid; gap: 9px; color: var(--ink); font-family: Arial, sans-serif; font-size: 0.84rem; font-weight: 700; }
 select, input { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: rgba(255, 255, 255, 0.72); font: inherit; }

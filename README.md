@@ -17,9 +17,10 @@ environment variables, the app uses an in-memory demo learner so the library,
 settings, tokens, flashcards, session context, and MCP endpoint can be tried
 immediately. Demo data resets when the server restarts.
 
-For the private deployment, copy `.env.example` to `.env.local` and provide
-all five values, including the service-role key and the allowlisted GitHub
-user ID. The service-role key is used only by server-side route handlers.
+For a local deployment, copy `.env.example` to `.env.local` and provide the
+Supabase keys, `PUBLIC_SIGNUP_ENABLED`, `PAIRING_HMAC_SECRET`, and
+`APP_BASE_URL`. The service-role key is used only by server-side route
+handlers.
 
 Run the release checks with:
 
@@ -31,15 +32,21 @@ pnpm build
 pnpm start
 ```
 
-The installer CLI is built as `@coachline/cli`:
+The public installer CLI is published as `@coachline/cli`:
 
 ```text
-pnpm --filter @coachline/cli build
+npx @coachline/cli connect
+```
+
+The legacy token-based setup command remains available for self-hosting:
+
+```text
 node packages/installer/dist/cli.js setup --agents codex,claude_code,opencode --scope global --url https://your-domain.example/api/mcp --token cln_...
 ```
 
-The web app exposes the setup guide at `/setup`, the session context endpoint
-at `/api/integration/context`, and the stateless MCP endpoint at `/api/mcp`.
+The web app exposes the setup guide at `/setup`, the connection approval page
+at `/connect`, the session context endpoint at `/api/integration/context`, and
+the stateless MCP endpoint at `/api/mcp`.
 
 ## Production deployment
 
@@ -47,15 +54,12 @@ The recommended deployment uses Vercel for the Next.js application and
 Supabase for GitHub authentication and PostgreSQL.
 
 Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-`SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_GITHUB_USER_IDS`, and `APP_BASE_URL` in
-the production environment.
+`SUPABASE_SERVICE_ROLE_KEY`, `PUBLIC_SIGNUP_ENABLED`,
+`PAIRING_HMAC_SECRET`, and `APP_BASE_URL` in the production environment.
 
-`ALLOWED_GITHUB_USER_IDS` is a comma-separated list of GitHub user IDs that may
-sign in, which supports a private multi-user launch without public
-registration.
-
-The legacy `OWNER_GITHUB_USER_ID` variable remains accepted for compatibility,
-but new deployments should use `ALLOWED_GITHUB_USER_IDS`.
+Set `PUBLIC_SIGNUP_ENABLED=true` after the GitHub provider, pairing migration,
+and public CLI have been tested. Set it to `false` to pause new account
+creation while keeping existing accounts available.
 
 Supabase Auth must use the production site URL and the exact callback URL
 `https://your-domain.example/auth/callback`.
@@ -146,16 +150,15 @@ with Learner Account preferences at session start.
 
 ## Account scope
 
-The MVP is a private allowlisted launch with public registration disabled.
-The web app uses GitHub sign-in so the Learner can use it across devices.
-Every preference, Learning Event, and Coding Agent credential is owned by a
-Learner Account, allowing additional accounts to be introduced later without
-changing the ownership model.
+Coachline is a public GitHub-only launch. Every preference, Learning Event,
+and Coding Agent credential is owned by a Learner Account, and users can join
+without manual allowlisting.
 
 Each Coding Agent installation connects with its own revocable Agent Token.
+The CLI opens a browser for a short-lived device pairing, receives the token
+once, and writes it to the local agent configuration without displaying it.
 Tokens are independently named and revoked, and grant only the learning-data
-access required by the integration. Browser-based agent authorization is
-deferred.
+access required by the integration.
 
 Coding Agents call one hosted Remote MCP endpoint over HTTPS. No local MCP
 process or offline queue is installed in the MVP. A recording failure never
@@ -165,12 +168,11 @@ retrying continuously.
 
 ## Integration installer
 
-The MVP includes one CLI installer that detects Codex, Claude Code, and
-OpenCode; installs the shared coaching contract and each agent-specific hook;
-configures the Remote MCP endpoint and Agent Token; and supports `status`,
-`update`, and `uninstall`. Setup lets the Learner choose a global installation
-for all projects or a project-scoped installation for one repository. Global
-is the recommended default.
+The CLI detects Codex, Claude Code, and OpenCode; installs the shared coaching
+contract and each agent-specific hook; configures the Remote MCP endpoint; and
+supports `connect`, `status`, `update`, and `uninstall`. Connect lets the
+Learner approve a global installation for all projects or a project-scoped
+installation for one repository. Global is the recommended default.
 
 ## Web learning experience
 

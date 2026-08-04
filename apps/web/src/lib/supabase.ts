@@ -24,6 +24,11 @@ export function isDemoMode(): boolean {
   return !isSupabaseConfigured() && process.env.NODE_ENV !== "production";
 }
 
+export function isPublicSignupEnabled(): boolean {
+  const value = process.env.PUBLIC_SIGNUP_ENABLED?.trim().toLowerCase();
+  return value === "true" || value === "1" || value === "yes";
+}
+
 export async function createRequestSupabaseClient(): Promise<SupabaseClient | null> {
   const config = getSupabaseConfig();
   if (!config) return null;
@@ -61,17 +66,7 @@ export function extractGithubUserId(user: User): string | null {
   return identityData?.user_id ?? identityData?.sub ?? user.user_metadata?.provider_id ?? null;
 }
 
-export function getAllowedGithubUserIds(): Set<string> {
-  const configuredIds = process.env.ALLOWED_GITHUB_USER_IDS ?? "";
-  const legacyOwnerId = process.env.OWNER_GITHUB_USER_ID ?? "";
-  return new Set(
-    [...configuredIds.split(","), legacyOwnerId]
-      .map((value) => value.trim())
-      .filter(Boolean),
-  );
-}
-
-export function isAllowedGithubUser(user: User): boolean {
-  const githubUserId = extractGithubUserId(user);
-  return Boolean(githubUserId && getAllowedGithubUserIds().has(githubUserId));
+export function isGithubUser(user: User): boolean {
+  const identity = user.identities?.find((entry) => entry.provider === "github");
+  return Boolean(identity && extractGithubUserId(user));
 }

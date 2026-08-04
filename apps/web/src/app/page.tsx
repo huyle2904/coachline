@@ -47,7 +47,7 @@ export default function HomePage() {
             See how it works
           </a>
         </div>
-        <p className="hero-note">Private by default. Built for everyday software work.</p>
+        <p className="hero-note">Your data stays private to your account. Built for everyday software work.</p>
       </section>
 
       <section id="how-it-works" className="feature-grid" aria-label="How Coachline works">

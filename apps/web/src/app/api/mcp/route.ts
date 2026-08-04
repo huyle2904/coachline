@@ -4,6 +4,7 @@ import { learningEventInputShape, type LearningEventInput } from "@coachline/con
 import { POLICY_VERSION } from "@coachline/coaching-policy";
 import { recordLearningEvent } from "@coachline/learning-core";
 import { authenticateAgentRequest, consumeAgentWriteRateLimit, getRepository, jsonError } from "../../../lib/api";
+import { getSessionContext } from "../../../lib/store";
 
 function learningWriteCallCount(payload: unknown): number {
   const messages = Array.isArray(payload) ? payload : [payload];
@@ -17,16 +18,31 @@ function learningWriteCallCount(payload: unknown): number {
 export async function POST(request: Request) {
   const principal = await authenticateAgentRequest(request);
   if (!principal) return jsonError("Valid Agent Token required.", 401);
-  if (!principal.scopes.includes("learning:write")) return jsonError("Token lacks learning:write scope.", 403);
+  if (!principal.scopes.includes("context:read") && !principal.scopes.includes("learning:write")) return jsonError("Token lacks a Coachline scope.", 403);
   const payload = await request.clone().json().catch(() => null);
   for (let index = 0; index < learningWriteCallCount(payload); index += 1) {
     const limit = await consumeAgentWriteRateLimit(principal.tokenId);
     if (!limit.allowed) {
-      return Response.json({ error: "MCP write rate limit exceeded." }, { status: 429, headers: { "cache-control": "no-store", "retry-after": String(limit.retryAfterSeconds) } });
+      const message = limit.reason === "monthly_quota" ? "Monthly learning write quota exceeded." : "MCP write rate limit exceeded.";
+      return Response.json({ error: message, reason: limit.reason }, { status: 429, headers: { "cache-control": "no-store", "retry-after": String(limit.retryAfterSeconds) } });
     }
   }
 
   const server = new McpServer({ name: "coachline", version: POLICY_VERSION });
+  server.registerTool(
+    "get_coaching_context",
+    {
+      description: "Read the current Coachline mode, depth and suppressed learning keys for this account.",
+      inputSchema: {},
+    },
+    async () => {
+      if (!principal.scopes.includes("context:read")) {
+        return { isError: true, content: [{ type: "text", text: "Token lacks context:read scope." }] };
+      }
+      const context = await getSessionContext(principal.learnerId);
+      return { structuredContent: context, content: [{ type: "text", text: JSON.stringify(context) }] };
+    },
+  );
   server.registerTool(
     "record_learning_event",
     {

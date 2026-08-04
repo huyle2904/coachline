@@ -1,10 +1,10 @@
 # Coachline — MVP Specification
 
-**Status:** Ready for implementation  
-**Audience:** Product owner and implementers  
-**Working name:** Coachline  
-**Primary release:** Private, personal use  
-**Last updated:** 2026-07-30
+**Status:** Ready for implementation
+**Audience:** Product owner and implementers
+**Working name:** Coachline
+**Primary release:** Public GitHub-only self-service beta
+**Last updated:** 2026-08-04
 
 ## 1. Product definition
 
@@ -45,8 +45,8 @@ during software work into a small, personal Learning Library.
    the full prompt, source code, logs, or conversation.
 8. **Use one shared behavior contract.** Codex, Claude Code, and OpenCode may
    need different adapters, but must produce the same product experience.
-9. **Personal first, multi-Learner ready.** Public signup is disabled initially,
-   while all data is still owned by a Learner Account.
+9. **Account-owned by default.** Public GitHub signup is enabled behind a
+   rollout flag, while every row remains owned by one Learner Account.
 10. **Prefer a small system.** The MVP has no background AI worker, message
     queue, semantic deduplication, or spaced-repetition engine.
 
@@ -63,8 +63,12 @@ during software work into a small, personal Learning Library.
 - One Coaching Line before coding work.
 - Vocabulary, grammar, and Technical Concept Learning Items.
 - Hosted Remote MCP ingestion over HTTPS.
-- GitHub sign-in for one allowlisted owner.
+- Public GitHub sign-in with automatic account provisioning.
 - One independently revocable Agent Token per installation or device.
+- Browser-approved CLI device pairing without manual token copying.
+- A public npm package named `@coachline/cli`.
+- A free beta quota of 1,000 MCP write calls per learner per month and five
+  active devices per learner.
 - A responsive, installable Web/PWA.
 - Recent Learning list, category filters, item detail, and simple Flashcards.
 - Exact-match aggregation, Delete, and `Not useful`.
@@ -72,7 +76,7 @@ during software work into a small, personal Learning Library.
 
 ### 3.2 Explicitly excluded
 
-- Public registration, teams, organizations, social learning, or payments.
+- Teams, organizations, social learning, or payments.
 - Cursor, GitHub Copilot, Windsurf, and other IDE-specific integrations.
 - Native mobile applications.
 - Full-prompt, source-code, terminal-log, or conversation storage.
@@ -83,7 +87,7 @@ during software work into a small, personal Learning Library.
 - Spaced repetition, due dates, Recall Ratings, streaks, gamification, or
   adaptive study plans.
 - Offline ingestion queues and offline access to private learning data.
-- Browser-based device authorization.
+- Native MCP OAuth that does not use the Coachline CLI pairing flow.
 - Guaranteed enforcement when a Coding Agent or Model ignores injected
   instructions. The integrations strongly enforce the contract but cannot
   promise absolute Model compliance.
@@ -556,11 +560,12 @@ aggregation and suppression without retaining suppressed content.
 ### 10.1 Web authentication
 
 - Use Supabase Auth with GitHub OAuth.
-- Allow access only when the stable GitHub user ID matches the configured
-  owner allowlist.
-- Disable public product signup even though GitHub OAuth is configured.
-- Adding more accounts later requires an explicit admission flow, not a schema
-  rewrite.
+- Allow any valid GitHub identity when `PUBLIC_SIGNUP_ENABLED=true`.
+- When the flag is false, existing profiles may sign in but new profiles are
+  rejected after OAuth exchange.
+- Create the learner profile and default preferences idempotently on first
+  successful sign-in.
+- Preserve only relative internal `returnTo` paths through OAuth.
 
 ### 10.2 Agent Tokens
 
@@ -570,8 +575,13 @@ aggregation and suppression without retaining suppressed content.
 - Store only its SHA-256 hash and a safe display hint.
 - Accept tokens only over HTTPS.
 - Allow each token to be named and revoked independently.
+- Associate each token with an installation ID, device name, and agent kinds.
+- Reconnecting the same installation revokes its previous active token.
+- Limit each learner to five active tokens.
 - Update `last_used_at` without exposing learning data.
 - Apply an initial limit of 60 MCP writes per minute per token.
+- Apply a limit of 1,000 MCP write calls per learner per UTC calendar month.
+- Return `429` with a reset time when either quota is exceeded.
 
 ### 10.3 Data minimization
 
@@ -603,27 +613,28 @@ Library content must use `no-store` and must not be available offline.
 
 ## 12. CLI installer
 
-The target command is:
+The primary command is:
 
 ```text
-npx @coachline/cli setup
+npx @coachline/cli connect
 ```
 
 Supported commands:
 
 ```text
-npx @coachline/cli setup
+npx @coachline/cli connect
+npx @coachline/cli setup --url https://your-domain.example/api/mcp --token cln_...
 npx @coachline/cli status
 npx @coachline/cli update
 npx @coachline/cli uninstall
 ```
 
-`setup`:
+`connect`:
 
 1. Detects installed/supported Coding Agents.
-2. Lets the Learner select one or more agents.
-3. Lets the Learner select global or project scope; global is recommended.
-4. Requests the hosted Coachline URL and Agent Token.
+2. Creates a short-lived device pairing.
+3. Opens a browser for GitHub sign-in and explicit device approval.
+4. Polls for a one-time Agent Token exchange.
 5. Installs the shared Coaching Policy.
 6. Installs the host-specific prompt hook or equivalent integration.
 7. Adds the Remote MCP configuration.
@@ -640,9 +651,8 @@ Safety requirements:
   safely mergeable previous values.
 - Never print a full Agent Token after setup.
 
-Development may use manual adapter installation, but the private MVP release is
-not complete until all three agents can be installed and removed through this
-CLI.
+Development may use manual adapter installation, but the public beta is not
+complete until all three agents can be connected and removed through this CLI.
 
 ## 13. Repository and technology choices
 
@@ -702,7 +712,8 @@ Required environment values:
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY
-ALLOWED_GITHUB_USER_IDS
+PUBLIC_SIGNUP_ENABLED
+PAIRING_HMAC_SECRET
 APP_BASE_URL
 ```
 
@@ -728,9 +739,15 @@ Agent installation stores its Remote MCP URL.
 10. Revoking one Agent Token does not revoke other installations.
 11. An MCP failure shows at most one warning per session and coding continues.
 12. The Learning Library is usable at 360 px width and on desktop.
-13. Public GitHub accounts outside the configured allowlist cannot enter the app.
-14. The CLI can install, report status, update, and uninstall each supported
+13. A new GitHub user can sign in without manual allowlisting when public signup
+    is enabled.
+14. A new user can connect a detected agent with one browser-approved CLI flow.
+15. The CLI can install, report status, update, and uninstall each supported
     agent without overwriting unrelated configuration.
+16. A learner cannot read another learner's library, tokens, preferences, or
+    events.
+17. Monthly and per-token limits protect the free beta from uncontrolled MCP
+    writes.
 
 ### 15.2 Test matrix
 
@@ -749,7 +766,9 @@ Integration tests:
 - MCP request through token verification to committed database rows;
 - duplicate and suppressed event transactions;
 - RLS isolation;
-- GitHub owner admission;
+- public GitHub signup and account provisioning;
+- pairing approval and one-time token exchange;
+- monthly and per-token write quotas;
 - preference and token mutations.
 
 End-to-end tests:
@@ -784,7 +803,8 @@ agreements.
 
 - Initialize pnpm workspace and strict TypeScript.
 - Create shared contracts and Coaching Policy.
-- Create Supabase schema, migrations, RLS, and owner-only GitHub Auth.
+- Create Supabase schema, migrations, RLS, public GitHub Auth, and pairing
+  records.
 - Add unit tests for contracts, normalization, and security rules.
 
 ### Slice 2 — Personal Learning Library
@@ -810,10 +830,12 @@ agreements.
 ### Slice 5 — Private deployment and hardening
 
 - Deploy Next.js and Supabase.
-- Configure stable HTTPS domain and owner allowlist.
-- Run privacy, auth, RLS, token-revocation, mobile, and uninstall checks.
-- Use the product personally and collect problems before considering public
-  signup.
+- Configure stable HTTPS domain, GitHub OAuth, public signup flag, and pairing
+  HMAC secret.
+- Publish `@coachline/cli` through npm Trusted Publishing.
+- Run privacy, auth, pairing, RLS, quota, token-revocation, mobile, and
+  uninstall checks.
+- Keep the public signup flag as an emergency kill switch for new accounts.
 
 ## 17. MVP release gate
 

@@ -14,6 +14,11 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { name?: unknown } | null;
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (name.length < 1 || name.length > 100) return jsonError("Token name must be between 1 and 100 characters.");
-  const created = await createAgentToken(session.learnerId, name);
-  return Response.json(created, { status: 201, headers: { "cache-control": "no-store" } });
+  try {
+    const created = await createAgentToken(session.learnerId, name);
+    return Response.json(created, { status: 201, headers: { "cache-control": "no-store" } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not create token.";
+    return jsonError(message, message.includes("Maximum active") ? 429 : 500);
+  }
 }

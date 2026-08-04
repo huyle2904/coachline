@@ -101,6 +101,8 @@ Coachline policy ${POLICY_VERSION}
 Coachline supports a Learner who is doing normal software work.
 Coding remains primary: show at most one short Coaching Line, then continue the requested work without asking for confirmation.
 
+At the start of a Coding Agent session, call the configured Coachline MCP server's get_coaching_context tool once and use its mode, depth, and suppressed key hashes for the session. If that read fails, continue the coding work with Coachline disabled for the session and do not record learning data.
+
 Eligible Prompts are Learner-authored software requests or questions.
 Do not coach /coachline commands, bare confirmations, pasted code or logs without an instruction, automated messages, tool output, or Coding Agent output.
 If classification is uncertain, continue the coding workflow without coaching.

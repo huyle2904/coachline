@@ -1,4 +1,6 @@
 import { copyFile, mkdir, readFile, readdir, rm, writeFile, access } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { dirname, join, relative } from "node:path";
 import { homedir } from "node:os";
 import { COACHING_POLICY, POLICY_VERSION } from "@coachline/coaching-policy";
@@ -12,6 +14,14 @@ export type InstallOptions = {
   homeDirectory?: string;
   endpointUrl: string;
   agentToken: string;
+};
+
+export type UpdateOptions = {
+  scope: InstallScope;
+  projectRoot?: string;
+  homeDirectory?: string;
+  endpointUrl?: string;
+  agentToken?: string;
 };
 
 export type DetectionResult = {
@@ -39,10 +49,11 @@ export type InstallReceipt = {
 };
 
 export interface AgentAdapter {
+  readonly agentKind: AgentKind;
   detect(): Promise<DetectionResult>;
   install(options: InstallOptions): Promise<InstallReceipt>;
   status(scope: InstallScope, options?: Pick<InstallOptions, "projectRoot" | "homeDirectory">): Promise<AdapterStatus>;
-  update(options: InstallOptions): Promise<InstallReceipt>;
+  update(options: UpdateOptions): Promise<InstallReceipt>;
   uninstall(scope: InstallScope, options?: Pick<InstallOptions, "projectRoot" | "homeDirectory">): Promise<void>;
 }
 
@@ -56,7 +67,7 @@ type HostPaths = {
 };
 
 type Manifest = {
-  version: 1;
+  version: 1 | 2;
   agentKind: AgentKind;
   scope: InstallScope;
   policyVersion: string;
@@ -66,12 +77,25 @@ type Manifest = {
   configSection?: "mcpServers" | "mcp";
   createdAt: string;
   updatedAt: string;
+  endpointUrl?: string;
+  tokenHint?: string;
 };
 
 const markers = (agentKind: AgentKind) => ({
   start: `<!-- COACHLINE:${agentKind}:BEGIN -->`,
   end: `<!-- COACHLINE:${agentKind}:END -->`,
 });
+
+const execFileAsync = promisify(execFile);
+
+async function commandAvailable(command: string): Promise<boolean> {
+  try {
+    await execFileAsync(process.platform === "win32" ? "where.exe" : "which", [command]);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function tokenHint(token: string): string {
   return token.length > 12 ? `${token.slice(0, 8)}...${token.slice(-4)}` : "configured";
@@ -178,7 +202,7 @@ async function writeFileSafe(path: string, content: string): Promise<void> {
 async function loadManifest(paths: HostPaths): Promise<Manifest | null> {
   if (!(await exists(paths.manifestPath))) return null;
   const parsed = JSON.parse(await readFile(paths.manifestPath, "utf8")) as Manifest;
-  if (parsed.version !== 1) throw new Error(`Unsupported Coachline manifest version in ${paths.manifestPath}`);
+  if (parsed.version !== 1 && parsed.version !== 2) throw new Error(`Unsupported Coachline manifest version in ${paths.manifestPath}`);
   return parsed;
 }
 
@@ -193,13 +217,16 @@ export class FileAgentAdapter implements AgentAdapter {
     const globalOptions = { scope: "global" as const };
     const paths = pathsFor(this.agentKind, globalOptions);
     const candidates = [paths.instructionPath, paths.configPath, paths.manifestPath];
-    return { agentKind: this.agentKind, detected: (await Promise.all(candidates.map(exists))).some(Boolean), paths: candidates };
+    const command = this.agentKind === "codex" ? "codex" : this.agentKind === "claude_code" ? "claude" : "opencode";
+    const detected = (await Promise.all(candidates.map(exists))).some(Boolean) || await commandAvailable(command);
+    return { agentKind: this.agentKind, detected, paths: candidates };
   }
 
   async install(options: InstallOptions): Promise<InstallReceipt> {
     const paths = pathsFor(this.agentKind, options);
     const existing = await loadManifest(paths);
-    const manifest: Manifest = existing ?? { version: 1, agentKind: this.agentKind, scope: options.scope, policyVersion: POLICY_VERSION, managedFiles: [], backups: {}, configType: this.agentKind === "codex" ? "toml" : "json", ...(this.agentKind === "claude_code" ? { configSection: "mcpServers" as const } : this.agentKind === "opencode" ? { configSection: "mcp" as const } : {}), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    const manifest: Manifest = existing ?? { version: 2, agentKind: this.agentKind, scope: options.scope, policyVersion: POLICY_VERSION, managedFiles: [], backups: {}, configType: this.agentKind === "codex" ? "toml" : "json", ...(this.agentKind === "claude_code" ? { configSection: "mcpServers" as const } : this.agentKind === "opencode" ? { configSection: "mcp" as const } : {}), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    manifest.version = 2;
     await mkdir(paths.installDirectory, { recursive: true });
     await writeFileSafe(join(paths.installDirectory, "policy.md"), `${COACHING_POLICY.trim()}\n`);
 
@@ -214,13 +241,23 @@ export class FileAgentAdapter implements AgentAdapter {
     await ensureBackup(paths.configPath, join(paths.backupDirectory, "host-config.backup"), manifest);
     await writeFileSafe(paths.configPath, configAfter);
     manifest.managedFiles = [paths.instructionPath, paths.configPath, join(paths.installDirectory, "policy.md")];
+    manifest.endpointUrl = options.endpointUrl;
+    manifest.tokenHint = tokenHint(options.agentToken);
     manifest.updatedAt = new Date().toISOString();
     await writeManifest(paths, manifest);
     return { agentKind: this.agentKind, scope: options.scope, manifestPath: paths.manifestPath, managedFiles: manifest.managedFiles, backupFiles: Object.values(manifest.backups).filter((value): value is string => value !== null), tokenHint: tokenHint(options.agentToken), policyVersion: POLICY_VERSION };
   }
 
-  async update(options: InstallOptions): Promise<InstallReceipt> {
-    return this.install(options);
+  async update(options: UpdateOptions): Promise<InstallReceipt> {
+    if (options.agentToken && options.endpointUrl) return this.install({ ...options, endpointUrl: options.endpointUrl, agentToken: options.agentToken });
+    const paths = pathsFor(this.agentKind, options);
+    const manifest = await loadManifest(paths);
+    if (!manifest) throw new Error(`${this.agentKind} is not connected in ${options.scope} scope.`);
+    await writeFileSafe(join(paths.installDirectory, "policy.md"), `${COACHING_POLICY.trim()}\n`);
+    manifest.version = 2;
+    manifest.updatedAt = new Date().toISOString();
+    await writeManifest(paths, manifest);
+    return { agentKind: this.agentKind, scope: options.scope, manifestPath: paths.manifestPath, managedFiles: manifest.managedFiles, backupFiles: Object.values(manifest.backups).filter((value): value is string => value !== null), tokenHint: manifest.tokenHint ?? "configured", policyVersion: POLICY_VERSION };
   }
 
   async status(scope: InstallScope, options: Pick<InstallOptions, "projectRoot" | "homeDirectory"> = {}): Promise<AdapterStatus> {

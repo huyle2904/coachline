@@ -7,7 +7,7 @@ import {
 } from "@coachline/learning-core";
 import type { CoachingDepth, CoachingMode, LearningCategory, LearningItemView, SessionContext } from "@coachline/contracts";
 import { DEMO_LEARNER_ID, DEMO_TOKEN_ID } from "./auth";
-import { createServiceSupabaseClient, isDemoMode } from "./supabase";
+import { createRequestSupabaseClient, createServiceSupabaseClient, isDemoMode } from "./supabase";
 import { SupabaseLearningRepository } from "./supabase-learning-repository";
 
 type TokenRecord = {
@@ -19,6 +19,10 @@ type TokenRecord = {
   scopes: readonly ("context:read" | "learning:write")[];
   lastUsedAt: string | null;
   revokedAt: string | null;
+  expiresAt: string | null;
+  installationId?: string | null;
+  deviceName?: string | null;
+  agentKinds?: readonly string[] | null;
   createdAt: string;
 };
 
@@ -46,13 +50,13 @@ function getState(): StoreState {
   return globalState[storeKey]!;
 }
 
-export async function consumeAgentWriteRateLimit(tokenId: string): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+export async function consumeAgentWriteRateLimit(tokenId: string): Promise<{ allowed: boolean; retryAfterSeconds: number; reason: string }> {
   const service = createServiceSupabaseClient();
   if (service) {
     const { data, error } = await service.rpc("consume_agent_token_write", { p_token_id: tokenId });
     if (error) throw new Error(`Could not apply Agent Token rate limit: ${error.message}`);
-    const result = data as { allowed?: boolean; retryAfterSeconds?: number } | null;
-    return { allowed: result?.allowed === true, retryAfterSeconds: Number(result?.retryAfterSeconds ?? 0) };
+    const result = data as { allowed?: boolean; reason?: string; retryAfterSeconds?: number } | null;
+    return { allowed: result?.allowed === true, reason: result?.reason ?? "unknown", retryAfterSeconds: Number(result?.retryAfterSeconds ?? 0) };
   }
   await ensureDemoData();
   const now = Date.now();
@@ -61,11 +65,11 @@ export async function consumeAgentWriteRateLimit(tokenId: string): Promise<{ all
   const current = state.rateWindows.get(tokenId);
   if (!current || now - current.startedAt >= 60_000) {
     state.rateWindows.set(tokenId, { startedAt: now, count: 1 });
-    return { allowed: true, retryAfterSeconds: 0 };
+    return { allowed: true, reason: "ok", retryAfterSeconds: 0 };
   }
-  if (current.count >= 60) return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((60_000 - (now - current.startedAt)) / 1_000)) };
+  if (current.count >= 60) return { allowed: false, reason: "rate_limit", retryAfterSeconds: Math.max(1, Math.ceil((60_000 - (now - current.startedAt)) / 1_000)) };
   current.count += 1;
-  return { allowed: true, retryAfterSeconds: 0 };
+  return { allowed: true, reason: "ok", retryAfterSeconds: 0 };
 }
 
 export function getLearningRepository(learnerId?: string): LearningRepository {
@@ -75,6 +79,11 @@ export function getLearningRepository(learnerId?: string): LearningRepository {
 function repositoryFor(learnerId: string): LearningRepository {
   const client = createServiceSupabaseClient();
   return client ? new SupabaseLearningRepository(client) : getState().repository;
+}
+
+async function requestRepositoryFor(learnerId: string): Promise<LearningRepository> {
+  const client = await createRequestSupabaseClient();
+  return client ? new SupabaseLearningRepository(client) : repositoryFor(learnerId);
 }
 
 export async function ensureDemoData(): Promise<void> {
@@ -137,13 +146,14 @@ export async function ensureDemoData(): Promise<void> {
     scopes: ["context:read", "learning:write"],
     lastUsedAt: null,
     revokedAt: null,
+    expiresAt: null,
     createdAt: new Date().toISOString(),
   });
 }
 
 export async function listLearningItems(learnerId: string, category?: LearningCategory): Promise<LearningItemView[]> {
   await ensureDemoData();
-  const items = await repositoryFor(learnerId).listItems(learnerId, category);
+  const items = await (await requestRepositoryFor(learnerId)).listItems(learnerId, category);
   return items.map(toLearningItemView);
 }
 
@@ -162,7 +172,13 @@ export async function suppressLearningItem(learnerId: string, itemId: string): P
   return repositoryFor(learnerId).suppressItem(learnerId, itemId);
 }
 
-export async function getPreferences(learnerId: string): Promise<{ mode: CoachingMode; depth: CoachingDepth }> {
+export async function getPreferences(learnerId: string, access: "request" | "service" = "request"): Promise<{ mode: CoachingMode; depth: CoachingDepth }> {
+  const requestClient = access === "request" ? await createRequestSupabaseClient() : null;
+  if (requestClient) {
+    const { data, error } = await requestClient.from("learner_preferences").select("coaching_mode, coaching_depth").eq("learner_id", learnerId).maybeSingle();
+    if (error) throw new Error(`Could not read preferences: ${error.message}`);
+    return { mode: (data?.coaching_mode as CoachingMode | undefined) ?? "on", depth: (data?.coaching_depth as CoachingDepth | undefined) ?? "balanced" };
+  }
   const service = createServiceSupabaseClient();
   if (service) {
     const { data, error } = await service.from("learner_preferences").select("coaching_mode, coaching_depth").eq("learner_id", learnerId).maybeSingle();
@@ -185,7 +201,7 @@ export async function savePreferences(learnerId: string, preferences: { mode: Co
 }
 
 export async function getSessionContext(learnerId: string): Promise<SessionContext> {
-  const preferences = await getPreferences(learnerId);
+  const preferences = await getPreferences(learnerId, "service");
   await ensureDemoData();
   return {
     schemaVersion: 1,
@@ -197,11 +213,17 @@ export async function getSessionContext(learnerId: string): Promise<SessionConte
 }
 
 export async function listAgentTokens(learnerId: string): Promise<Array<Omit<TokenRecord, "tokenHash">>> {
+  const requestClient = await createRequestSupabaseClient();
+  if (requestClient) {
+    const { data, error } = await requestClient.from("agent_tokens").select("id, learner_id, name, token_hint, scopes, last_used_at, revoked_at, expires_at, installation_id, device_name, agent_kinds, created_at").eq("learner_id", learnerId).is("revoked_at", null).order("created_at", { ascending: false });
+    if (error) throw new Error(`Could not list Agent Tokens: ${error.message}`);
+    return (data as Array<{ id: string; learner_id: string; name: string; token_hint: string; scopes: TokenRecord["scopes"]; last_used_at: string | null; revoked_at: string | null; expires_at: string | null; installation_id: string | null; device_name: string | null; agent_kinds: string[] | null; created_at: string }>).map((row) => ({ id: row.id, learnerId: row.learner_id, name: row.name, tokenHint: row.token_hint, scopes: row.scopes, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at, expiresAt: row.expires_at, installationId: row.installation_id, deviceName: row.device_name, agentKinds: row.agent_kinds, createdAt: row.created_at }));
+  }
   const service = createServiceSupabaseClient();
   if (service) {
-    const { data, error } = await service.from("agent_tokens").select("id, learner_id, name, token_hint, scopes, last_used_at, revoked_at, created_at").eq("learner_id", learnerId).is("revoked_at", null).order("created_at", { ascending: false });
+    const { data, error } = await service.from("agent_tokens").select("id, learner_id, name, token_hint, scopes, last_used_at, revoked_at, expires_at, installation_id, device_name, agent_kinds, created_at").eq("learner_id", learnerId).is("revoked_at", null).order("created_at", { ascending: false });
     if (error) throw new Error(`Could not list Agent Tokens: ${error.message}`);
-    return (data as Array<{ id: string; learner_id: string; name: string; token_hint: string; scopes: TokenRecord["scopes"]; last_used_at: string | null; revoked_at: string | null; created_at: string }>).map((row) => ({ id: row.id, learnerId: row.learner_id, name: row.name, tokenHint: row.token_hint, scopes: row.scopes, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at, createdAt: row.created_at }));
+    return (data as Array<{ id: string; learner_id: string; name: string; token_hint: string; scopes: TokenRecord["scopes"]; last_used_at: string | null; revoked_at: string | null; expires_at: string | null; installation_id: string | null; device_name: string | null; agent_kinds: string[] | null; created_at: string }>).map((row) => ({ id: row.id, learnerId: row.learner_id, name: row.name, tokenHint: row.token_hint, scopes: row.scopes, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at, expiresAt: row.expires_at, installationId: row.installation_id, deviceName: row.device_name, agentKinds: row.agent_kinds, createdAt: row.created_at }));
   }
   await ensureDemoData();
   return [...getState().tokens.values()]
@@ -212,10 +234,13 @@ export async function listAgentTokens(learnerId: string): Promise<Array<Omit<Tok
 export async function createAgentToken(learnerId: string, name: string): Promise<{ token: string; record: Omit<TokenRecord, "tokenHash"> }> {
   const service = createServiceSupabaseClient();
   if (service) {
+    const { count, error: countError } = await service.from("agent_tokens").select("id", { count: "exact", head: true }).eq("learner_id", learnerId).is("revoked_at", null);
+    if (countError) throw new Error(`Could not check Agent Token quota: ${countError.message}`);
+    if ((count ?? 0) >= 5) throw new Error("Maximum active device count reached.");
     const generated = generateAgentToken();
     const record: TokenRecord = {
       id: crypto.randomUUID(), learnerId, name: name.trim(), tokenHash: generated.tokenHash, tokenHint: generated.hint,
-      scopes: ["context:read", "learning:write"], lastUsedAt: null, revokedAt: null, createdAt: new Date().toISOString(),
+      scopes: ["context:read", "learning:write"], lastUsedAt: null, revokedAt: null, expiresAt: null, createdAt: new Date().toISOString(),
     };
     const { error } = await service.from("agent_tokens").insert({ id: record.id, learner_id: record.learnerId, name: record.name, token_hash: record.tokenHash, token_hint: record.tokenHint, scopes: record.scopes });
     if (error) throw new Error(`Could not create Agent Token: ${error.message}`);
@@ -233,6 +258,7 @@ export async function createAgentToken(learnerId: string, name: string): Promise
     scopes: ["context:read", "learning:write"],
     lastUsedAt: null,
     revokedAt: null,
+    expiresAt: null,
     createdAt: new Date().toISOString(),
   };
   getState().tokens.set(record.id, record);
@@ -257,10 +283,10 @@ export async function revokeAgentToken(learnerId: string, tokenId: string): Prom
 export async function findAgentToken(tokenHash: string): Promise<TokenRecord | null> {
   const service = createServiceSupabaseClient();
   if (service) {
-    const { data, error } = await service.from("agent_tokens").select("id, learner_id, name, token_hash, token_hint, scopes, last_used_at, revoked_at, created_at, expires_at").eq("token_hash", tokenHash).maybeSingle();
+    const { data, error } = await service.from("agent_tokens").select("id, learner_id, name, token_hash, token_hint, scopes, last_used_at, revoked_at, created_at, expires_at, installation_id, device_name, agent_kinds").eq("token_hash", tokenHash).maybeSingle();
     if (error) throw new Error(`Could not verify Agent Token: ${error.message}`);
     if (!data || data.revoked_at || (data.expires_at && data.expires_at < new Date().toISOString())) return null;
-    return { id: data.id, learnerId: data.learner_id, name: data.name, tokenHash: data.token_hash, tokenHint: data.token_hint, scopes: data.scopes, lastUsedAt: data.last_used_at, revokedAt: data.revoked_at, createdAt: data.created_at };
+    return { id: data.id, learnerId: data.learner_id, name: data.name, tokenHash: data.token_hash, tokenHint: data.token_hint, scopes: data.scopes, lastUsedAt: data.last_used_at, revokedAt: data.revoked_at, expiresAt: data.expires_at, installationId: data.installation_id, deviceName: data.device_name, agentKinds: data.agent_kinds, createdAt: data.created_at };
   }
   await ensureDemoData();
   const token = [...getState().tokens.values()].find((entry) => entry.tokenHash === tokenHash);

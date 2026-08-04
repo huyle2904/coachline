@@ -1,20 +1,16 @@
 {
   "name": "@coachline/cli",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
+  "publishConfig": { "access": "public" },
+  "engines": { "node": ">=20" },
   "type": "module",
   "bin": {
     "coachline": "dist/cli.js"
   },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "files": ["dist"],
+  "files": ["dist/cli.js"],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node -e \"require('fs').chmodSync('dist/cli.js', 0o755)\"",
+    "build": "tsc -p tsconfig.json && esbuild dist/cli.js --bundle --platform=node --format=esm --outfile=dist/cli.bundle.js --external:node:* && node -e \"const fs=require('fs'); fs.copyFileSync('dist/cli.bundle.js','dist/cli.js'); fs.chmodSync('dist/cli.js',0o755)\"",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -24,6 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4"
   }

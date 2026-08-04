@@ -5,7 +5,10 @@ const errors: Record<string, string> = {
   missing_code: "The GitHub callback did not include a code.",
   oauth_start_failed: "GitHub sign-in could not be started.",
   oauth_exchange_failed: "GitHub sign-in could not be completed.",
-  not_allowlisted: "This GitHub account is not allowlisted for Coachline.",
+  invalid_provider: "Please sign in with a GitHub account.",
+  account_setup_failed: "Coachline could not finish setting up your account.",
+  signup_disabled: "New account signup is temporarily disabled.",
+  deleted: "Your account and learning data were deleted.",
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -25,7 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         ) : (
           <Link className="button button-primary button-wide" href="/library">Open local demo <span aria-hidden="true">→</span></Link>
         )}
-        <p className="auth-note">{configured ? "Only the configured owner account can enter this MVP." : "Supabase is not configured, so the local demo mode is active."}</p>
+        <p className="auth-note">{configured ? "Sign in with GitHub to keep your learning data connected across devices." : "Supabase is not configured, so the local demo mode is active."}</p>
       </section>
     </main>
   );
