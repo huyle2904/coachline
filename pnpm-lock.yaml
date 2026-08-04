@@ -88,11 +88,10 @@ importers:
         version: 3.2.7(@types/node@22.20.1)
 
   packages/installer:
-    dependencies:
+    devDependencies:
       '@coachline/coaching-policy':
         specifier: workspace:*
         version: link:../coaching-policy
-    devDependencies:
       '@types/node':
         specifier: ^22.15.0
         version: 22.20.1

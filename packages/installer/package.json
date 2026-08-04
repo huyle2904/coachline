@@ -15,10 +15,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
-  "dependencies": {
-    "@coachline/coaching-policy": "workspace:*"
-  },
   "devDependencies": {
+    "@coachline/coaching-policy": "workspace:*",
     "@types/node": "^22.15.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.8.3",
