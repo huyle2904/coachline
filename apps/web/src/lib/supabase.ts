@@ -63,7 +63,10 @@ export function createServiceSupabaseClient(): SupabaseClient | null {
 export function extractGithubUserId(user: User): string | null {
   const identity = user.identities?.find((entry) => entry.provider === "github");
   const identityData = identity?.identity_data as { sub?: string; user_id?: string } | undefined;
-  return identityData?.user_id ?? identityData?.sub ?? user.user_metadata?.provider_id ?? null;
+  const rawId = identityData?.user_id ?? identityData?.sub ?? user.user_metadata?.provider_id;
+  if (rawId === undefined || rawId === null) return null;
+  const normalizedId = String(rawId).trim();
+  return /^\d+$/.test(normalizedId) ? normalizedId : null;
 }
 
 export function isGithubUser(user: User): boolean {

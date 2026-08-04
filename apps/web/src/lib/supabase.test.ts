@@ -22,6 +22,14 @@ describe("public GitHub signup", () => {
     expect(isGithubUser(user)).toBe(true);
   });
 
+  it("rejects an identity without a numeric GitHub ID", () => {
+    const user = {
+      identities: [{ provider: "github", identity_data: { user_id: "not-a-github-id" } }],
+    } as unknown as User;
+
+    expect(isGithubUser(user)).toBe(false);
+  });
+
   it("requires the public signup flag to be explicitly enabled", () => {
     delete env.PUBLIC_SIGNUP_ENABLED;
     expect(isPublicSignupEnabled()).toBe(false);
